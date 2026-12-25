@@ -1,0 +1,112 @@
+/* Işın Avı tasarımı: kesik köşeli av ekranı, neon nane + kehribar + mercan. */
+:root { --bg: #070a12; --panel: #111a2e; --line: #35f2c340; --amber: #ffc53d; --cut: 14px;
+  --display: Bahnschrift, 'Avenir Next Condensed', 'Roboto Condensed', 'Arial Narrow', system-ui, sans-serif; }
+body { background:
+  linear-gradient(#35f2c30a 1px, transparent 1px) 0 0 / 100% 34px,
+  linear-gradient(90deg, #35f2c30a 1px, transparent 1px) 0 0 / 34px 100%,
+  radial-gradient(120% 70% at 50% 0%, #16284a, var(--bg) 70%) var(--bg); background-attachment: fixed; }
+button, input, select, h1, h2, .toast, #banner, .pop, #shot-result, #clock { font-family: var(--display); }
+.ic { width: 1.25em; height: 1.25em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -.25em; flex: none; }
+
+/* menü düğmeleri */
+.screen button:not(.link), .screen input { border-radius: 0; border: 0; text-transform: uppercase; letter-spacing: 1.5px;
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut)); }
+.screen:not(#play) button:not(.link), .screen:not(#play) input { background: linear-gradient(135deg, #1b2946, #0e1628); box-shadow: inset 0 0 0 1px var(--line); }
+.screen:not(#play) button.primary { background: linear-gradient(110deg, #35f2c3, #7dffd9 45%, #2bd6e8); color: #04231b; position: relative; overflow: hidden; }
+button.primary::after { content: ''; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 40%, #fff9 50%, transparent 60%); translate: -100% 0; animation: shine 2.8s ease-in-out infinite; }
+@keyframes shine { 55%, 100% { translate: 100% 0; } }
+#create { font-size: 20px; padding: 18px; }
+#create .ic { margin-right: 8px; fill: currentColor; }
+
+.logo { width: 104px; margin: 0 auto -4px; filter: drop-shadow(0 0 14px #35f2c3aa); }
+.logo svg { width: 100%; display: block; fill: none; stroke: var(--accent); stroke-width: 3; }
+.logo .hex { stroke: #35f2c366; stroke-dasharray: 26 8; animation: dash 6s linear infinite; }
+.logo .dot { fill: var(--hot); stroke: none; }
+@keyframes dash { to { stroke-dashoffset: -272; } }
+h1 { font-style: italic; font-weight: 900; letter-spacing: 6px; }
+h1 b { letter-spacing: 14px; }
+#home::before { top: 0; }
+
+.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.modes button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 16px 8px; }
+.modes .ic { width: 34px; height: 34px; color: var(--accent); margin-bottom: 4px; }
+.modes #human .ic { color: var(--amber); }
+.modes small { color: var(--muted); font-size: 12px; font-weight: 400; text-transform: none; letter-spacing: 0; }
+.settings button { display: flex; gap: 6px; align-items: center; justify-content: center; font-size: 13px; padding: 10px; }
+.settings button.off { color: var(--muted); opacity: .7; }
+li { border-radius: 0; border-left: 3px solid var(--line); }
+
+/* oyun içi */
+.top button, #clock { border-radius: 0; background: #070a12cc; box-shadow: inset 0 -2px 0 var(--accent); letter-spacing: 1px;
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); display: flex; align-items: center; gap: 6px; min-height: 40px; }
+#clock { font-size: 22px; padding: 4px 24px; }
+#show-board .ic { color: var(--amber); }
+.bar { height: 12px; border-radius: 0; transform: skewX(-24deg); box-shadow: 0 0 0 1px #fff3; }
+.bar::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 2px), #000c 0 10%); }
+.bar { position: relative; }
+.hp i { background: linear-gradient(90deg, #1fc99c, #7dffd9); }
+#play.low .hp i { background: linear-gradient(90deg, #ff2e4d, #ff9b3d); }
+#play.low::after { content: ''; position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 70px 14px #ff2e4d88; animation: heart .9s ease-in-out infinite; }
+@keyframes heart { 50% { opacity: .35; } }
+
+.controls { gap: 8px; }
+#reload, #heal, #weapon { flex: none; width: 66px; height: 70px; border: 0; border-radius: 0; padding: 0; background: linear-gradient(160deg, #1b2946ee, #070a12ee);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--accent); -webkit-touch-callout: none; }
+#reload .ic, #heal .ic, #weapon .ic { width: 26px; height: 26px; }
+#reload small, #heal small, #weapon small { display: block; margin: 0; font-size: 11px; color: var(--text); }
+#heal { color: #7cff6b; }
+#heal:disabled { opacity: .45; }
+#heal.urge { animation: urge .8s ease-in-out infinite; }
+@keyframes urge { 50% { background: #2f7a2a; scale: 1.1; } }
+#play.sniper #weapon { color: var(--amber); }
+#fire { flex: none; width: 112px; height: 112px; border: 0; background: radial-gradient(circle, #ff8a8d 0 26%, #ff3d55 27% 58%, #8f0f26 59%); box-shadow: 0 0 0 3px #070a12, 0 0 0 5px #ff5a5f, 0 0 26px #ff5a5faa; letter-spacing: 2px; text-shadow: 0 2px 4px #0009; position: relative; z-index: 1; }
+#fire::before { content: ''; position: absolute; inset: -14px; border-radius: 50%; background: conic-gradient(#ff5a5f 0 60deg, transparent 0 90deg, #ff5a5f 0 150deg, transparent 0 180deg, #ff5a5f 0 240deg, transparent 0 270deg, #ff5a5f 0 330deg, transparent 0);
+  -webkit-mask: radial-gradient(circle, transparent 66px, #000 67px 69px, transparent 70px); mask: radial-gradient(circle, transparent 66px, #000 67px 69px, transparent 70px); animation: sweep 7s linear infinite; }
+#play.sniper #fire { background: radial-gradient(circle, #ffe29a 0 26%, #f5a300 27% 58%, #7a4a00 59%); box-shadow: 0 0 0 3px #070a12, 0 0 0 5px var(--amber), 0 0 26px #ffc53daa; }
+
+#crosshair { border: 0; width: 64px; height: 64px; background: conic-gradient(from -20deg, #fff 0 40deg, transparent 0 90deg, #fff 0 130deg, transparent 0 180deg, #fff 0 220deg, transparent 0 270deg, #fff 0 310deg, transparent 0);
+  -webkit-mask: radial-gradient(circle, #000 0 4px, transparent 5px 26px, #000 27px); mask: radial-gradient(circle, #000 0 4px, transparent 5px 26px, #000 27px); }
+#crosshair s { position: absolute; inset: 0; }
+#crosshair.locked { background-color: transparent; filter: hue-rotate(0) drop-shadow(0 0 4px var(--hot)); background: conic-gradient(from 25deg, var(--hot) 0 40deg, transparent 0 90deg, var(--hot) 0 130deg, transparent 0 180deg, var(--hot) 0 220deg, transparent 0 270deg, var(--hot) 0 310deg, transparent 0); }
+#play.sniper #crosshair { filter: sepia(1) saturate(8) hue-rotate(-5deg); }
+#pips { position: absolute; left: 50%; top: calc(50% + 94px); translate: -50% 0; display: flex; gap: 3px; pointer-events: none; }
+#pips i { width: 7px; height: 13px; background: var(--accent); box-shadow: 0 0 6px var(--accent); transform: skewX(-18deg); transition: opacity .15s; }
+#pips i.empty { opacity: .2; box-shadow: none; }
+#pips.loading i { animation: heart .4s infinite; }
+#lock-hp { position: absolute; left: 0; right: 0; bottom: -10px; height: 5px; background: #000a; }
+#lock-hp i { display: block; height: 100%; background: linear-gradient(90deg, #ff2e4d, #ffc53d); transition: width .2s; }
+#lock-label { border-radius: 0; font-family: var(--display); text-transform: uppercase; letter-spacing: 1px; }
+
+#gun { position: absolute; right: -6px; bottom: calc(190px + env(safe-area-inset-bottom)); width: 112px; pointer-events: none; transform-origin: 100% 100%; filter: drop-shadow(0 6px 10px #000a); transition: opacity .2s, translate .2s; rotate: -8deg; }
+#gun .shell { fill: #111a2e; stroke: var(--accent); stroke-width: 2.5; }
+#gun .trim { fill: #24365e; }
+#gun .core { fill: var(--accent); animation: heart 1.4s ease-in-out infinite; }
+#gun .lens { fill: none; stroke: none; }
+#gun .muzzle-tip { fill: var(--accent); }
+#play.sniper #gun .shell { stroke: var(--amber); }
+#play.sniper #gun .core, #play.sniper #gun .muzzle-tip { fill: var(--amber); }
+#play.sniper #gun .lens { fill: #070a12; stroke: var(--amber); stroke-width: 3; }
+#play.scoped #gun { opacity: 0; translate: 40px 60px; }
+#crosshair.kick ~ #gun { animation: recoil .2s ease-out; }
+#play.heavy #crosshair.kick ~ #gun { animation: recoil-heavy .45s cubic-bezier(.2,.8,.3,1); }
+@keyframes recoil { 15% { transform: translate(14px, 18px) rotate(7deg); } }
+@keyframes recoil-heavy { 15% { transform: translate(34px, 44px) rotate(17deg); } }
+
+#doll { position: absolute; left: 14px; bottom: calc(196px + env(safe-area-inset-bottom)); width: 42px; pointer-events: none; }
+#doll [data-part] { fill: #35f2c344; stroke: var(--accent); stroke-width: 2; }
+#doll [data-part].hurt { fill: #ff9b3daa; stroke: #ff9b3d; }
+#doll [data-part].broken { fill: #ff2e4dcc; stroke: #fff; stroke-dasharray: 4 3; }
+
+.shard { position: absolute; pointer-events: none; clip-path: polygon(50% 0, 100% 78%, 12% 100%); filter: drop-shadow(0 0 4px #fff); animation: shard .75s cubic-bezier(.2,.6,.6,1) forwards; }
+@keyframes shard { 40% { transform: translate(calc(var(--dx) * .7), -36px) rotate(calc(var(--turn) * .5)); opacity: 1; } 100% { transform: translate(var(--dx), var(--dy)) rotate(var(--turn)) scale(.3); opacity: 0; } }
+.pop { font-size: 28px; font-style: italic; white-space: nowrap; }
+#shot-result { font-style: italic; letter-spacing: 3px; }
+#banner strong { letter-spacing: 3px; text-shadow: 3px 0 #ff5a5f, -3px 0 #35f2c3, 0 4px 0 #000; }
+#down { background: repeating-linear-gradient(0deg, #2a0007e6 0 3px, #40000de6 0 6px); }
+.toast { border-radius: 0; background: #070a12ee; box-shadow: inset 3px 0 0 var(--accent); }
+
+#play.training #gun, #play.training #doll, #play.training #heal { display: none; }
+#play.human #doll, #play.human #heal { display: none; }
+#play.calm.shake #video, #play.calm.shake #overlay, #play.calm.shake #scope, #play.calm #crosshair.kick, #play.calm #crosshair.kick ~ #gun { animation: none !important; }
+@media (max-height: 640px) { #gun { width: 100px; } #doll { display: none; } .logo { width: 70px; } }
+@media (prefers-reduced-motion: reduce) { button.primary::after, #fire::before, .logo .hex { animation: none; } }

@@ -5,7 +5,7 @@
 
   const prefix = 'isinavi-v1-';
   const DIRECT_MS = 8000; // doğrudan bağlantıya tanınan süre
-  const RELAY_MS = 7000;
+  const RELAY_MS = 10000;
   const SILENT_MS = 8000; // oda sahibi 2 sn'de bir yayın yapar; bu kadar sessizlik kopma sayılır
   // Denemek için: adrese &aktarma=1 eklenirse doğrudan bağlantı atlanır.
   const relayOnly = () => new URLSearchParams(location.search).get('aktarma') === '1';
@@ -288,5 +288,36 @@
     };
   }
 
-  window.Net = { join: (room, onMessage, isHost, options) => (isHost ? host(room, onMessage, options) : guest(room, onMessage)) };
+  // Bağlanılamayınca hangi yolun kapalı olduğunu söyler (ekran görüntüsünden teşhis için).
+  async function diagnose() {
+    const check = (start) => new Promise((resolve) => {
+      let stop = () => {};
+      const done = (ok) => {
+        clearTimeout(timer);
+        stop();
+        resolve(ok ? '✓' : '✗');
+      };
+      const timer = setTimeout(() => done(false), 6000);
+      try {
+        stop = start(done);
+      } catch (e) {
+        done(false);
+      }
+    });
+    const results = await Promise.all([
+      check((done) => {
+        const peer = new Peer();
+        peer.on('open', () => done(true));
+        peer.on('error', () => done(false));
+        return () => peer.destroy();
+      }),
+      ...Relay.SERVERS.map((url) => check((done) => {
+        const c = Relay.client(url, 'isinavi/test', () => {}, () => done(true));
+        return () => c.close();
+      })),
+    ]);
+    return ['buluşma', 'yedek1', 'yedek2', 'yedek3'].map((name, i) => name + ' ' + results[i]).join(' · ');
+  }
+
+  window.Net = { diagnose, join: (room, onMessage, isHost, options) => (isHost ? host(room, onMessage, options) : guest(room, onMessage)) };
 })();

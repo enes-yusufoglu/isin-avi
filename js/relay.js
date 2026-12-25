@@ -3,7 +3,10 @@
 (function () {
   'use strict';
 
-  const SERVERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+  // İlki 443 portunda: şirket ve bazı mobil filtreler diğer portları kesiyor.
+  // Buradaki kullanıcı adı ve parola, sunucunun herkese açık deneme bilgileridir.
+  const SERVERS = ['wss://public.cloud.shiftr.io:443', 'wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+  const LOGINS = { 'wss://public.cloud.shiftr.io:443': ['public', 'public'] };
   const text = new TextEncoder();
 
   // Oda kodundan konu adı ve anahtar üretilir.
@@ -69,7 +72,9 @@
       heard = Date.now();
       ws.onopen = () => {
         const id = 'ia' + Math.random().toString(36).slice(2, 12);
-        ws.send(packet(0x10, [...field('MQTT'), 4, 2, 0, 30, ...field(id)]));
+        const login = LOGINS[url];
+        ws.send(packet(0x10, [...field('MQTT'), 4, login ? 0xc2 : 2, 0, 30, ...field(id),
+          ...(login ? [...field(login[0]), ...field(login[1])] : [])]));
       };
       ws.onmessage = (e) => ws === socket && read(new Uint8Array(e.data));
       ws.onclose = () => ws === socket && drop();

@@ -110,6 +110,11 @@
         missing: 'Bu kodla açık bir oda bulunamadı.',
         taken: 'Bu kod kullanımda, tekrar dene.',
       }[e.message] || 'Bağlanılamadı. İnternet bağlantını kontrol edip tekrar dene.';
+      if (e.message === 'network') {
+        Net.diagnose().then((report) => {
+          if (attempt === attempts) $('home-error').textContent += ' [' + report + ']';
+        });
+      }
       return;
     }
     if (attempt !== attempts) return joined.close();

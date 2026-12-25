@@ -29,6 +29,7 @@
   const shake = () => replay($('play'), 'shake');
 
   function burst(color, count = 14) {
+    count = Math.ceil(count / 2);
     for (let i = 0; i < count; i++) {
       const el = add('spark', '', 500);
       const angle = Math.random() * Math.PI * 2;
@@ -71,6 +72,7 @@
 
   // Vurulan parçadan kopan kırıklar.
   function shards(x, y, color, count = 12) {
+    count = Math.ceil(count / 2);
     for (let i = 0; i < count; i++) {
       const el = add('shard', '', 800);
       el.style.left = x + 'px';

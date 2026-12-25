@@ -86,6 +86,15 @@
 
   const zoneAt = (lm, aim) => locate(lm, aim)?.zone ?? null;
 
+  // Tam ortası boşa düşse de nişan halkasının içi vücuda değiyorsa sayılır.
+  function aimAt(lm, aim, slack = 0.025) {
+    for (const [dx, dy] of [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      const spot = locate(lm, { x: aim.x + dx * slack, y: aim.y + dy * slack });
+      if (spot) return spot;
+    }
+    return null;
+  }
+
   const guarding = (lm) => {
     const body = measure(lm);
     return Boolean(body) && crossed(lm, body);
@@ -118,7 +127,7 @@
     return scores[0][1];
   }
 
-  const api = { locate, distance, measure, zoneAt, guarding, wears, identify, similarity };
+  const api = { aimAt, locate, distance, measure, zoneAt, guarding, wears, identify, similarity };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Body = api;
 })(this);

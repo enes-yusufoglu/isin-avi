@@ -113,3 +113,12 @@ li { border-radius: 0; border-left: 3px solid var(--line); }
 
 #net-status{position:fixed;left:50%;transform:translateX(-50%);top:calc(64px + env(safe-area-inset-top));z-index:60;margin:0;padding:8px 14px;border-radius:10px;background:#ffb020;color:#14100a;font-weight:700;font-size:13px;white-space:nowrap;pointer-events:none}
 #net-status[hidden]{display:none}
+
+/* akıcılık: kamera görüntüsünün üstünde sürekli animasyon ve gölge filtresi yok */
+body { background-attachment: scroll; }
+.logo, #gun, #lock b, .shard, #crosshair.locked { filter: none; }
+.logo .hex, h1 b, #home::before, #fire::before, #gun .core, #play.low::after, button.primary::after { animation: none; }
+button.primary::after { display: none; }
+#shot-result, .pop { text-shadow: 0 2px 0 #000; }
+.screen.active:not(#play) { animation-duration: .14s; }
+@keyframes urge { 50% { scale: 1.1; } }

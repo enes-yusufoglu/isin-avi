@@ -20,7 +20,13 @@
         const ticket = ++wanted;
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: false,
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+          video: {
+            facingMode: { ideal: 'environment' },
+            // iPhone dışındaki telefonlarda 1080p görüntü kasmaya yol açıyor.
+            width: { ideal: /iphone|ipad/i.test(navigator.userAgent) ? 1920 : 1280 },
+            height: { ideal: /iphone|ipad/i.test(navigator.userAgent) ? 1080 : 720 },
+            frameRate: { ideal: 30 },
+          },
         });
         if (ticket !== wanted) return stream.getTracks().forEach((t) => t.stop());
         video.srcObject = stream;

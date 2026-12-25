@@ -4,20 +4,29 @@
 
   const LIB = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0';
   const model = (kind) => `https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_${kind}/float16/latest/pose_landmarker_${kind}.task`;
-  const SLOW_MS = 110; // ayrıntılı model bundan yavaşsa hafife geçilir
-  let kind = localStorage.getItem('model') === 'lite' ? 'lite' : 'full';
+  const SLOW_MS = 60; // ayrıntılı model bundan yavaşsa hafife geçilir
+  // iPhone ayrıntılı modeli kaldırır; diğer telefonlar doğrudan hızlı modelle başlar.
+  const fast = /iphone|ipad/i.test(navigator.userAgent) && localStorage.getItem('model') !== 'lite';
+  let kind = fast ? 'full' : 'lite';
   let times = [];
-  const SIZE = 512; // ortadaki kare incelenir
+  const SIZE = 384; // ortadaki kare incelenir (model zaten 256 pikselde çalışır)
 
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = SIZE;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const ctx = canvas.getContext('2d'); // ekran kartında kalsın: modele aktarımı hızlı
+  // Renk okumak için ayrı, küçücük bir tuval.
+  const swatch = document.createElement('canvas');
+  swatch.width = swatch.height = 16;
+  const pick = swatch.getContext('2d', { willReadFrequently: true });
 
   let landmarker = null;
   let loading = null;
   let status = 'idle'; // idle | loading | ready | failed
   let stamp = 0;
   let errors = 0;
+  // Tek rakip aranırken tek kişi izlenir: tarama yaklaşık iki kat hızlanır.
+  const apple = /iphone|ipad/i.test(navigator.userAgent);
+  let poses = apple ? 2 : 1;
 
   async function create() {
     const { FilesetResolver, PoseLandmarker } = await import(LIB + '/vision_bundle.mjs');
@@ -25,9 +34,10 @@
     const options = (delegate) => ({
       baseOptions: { modelAssetPath: model(kind), delegate },
       runningMode: 'VIDEO',
-      numPoses: 4,
-      minPoseDetectionConfidence: 0.6,
-      minPosePresenceConfidence: 0.6,
+      numPoses: poses,
+      minPoseDetectionConfidence: 0.5,
+      minPosePresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5,
     });
     try {
       return await PoseLandmarker.createFromOptions(files, options('GPU'));
@@ -54,10 +64,15 @@
   }
 
   // Videonun (ya da resmin) ortasındaki kareyi inceler. İskelet noktaları 0..1 arası kare koordinatıdır.
-  function detect(source, zoom = 1) {
+  function detect(source, zoom = 1, rivals = 1) {
     const w = source.videoWidth || source.naturalWidth;
     const h = source.videoHeight || source.naturalHeight;
     if (!landmarker || !w) return null;
+    const wanted = apple || rivals > 1 ? 2 : 1;
+    if (wanted !== poses) {
+      poses = wanted;
+      landmarker.setOptions({ numPoses: poses });
+    }
     const side = Math.min(w, h) / zoom; // dürbün: daha dar kare, uzaktaki daha büyük görünür
     const crop = { x: (w - side) / 2, y: (h - side) / 2, side, width: w, height: h };
     ctx.drawImage(source, crop.x, crop.y, side, side, 0, 0, SIZE, SIZE);
@@ -110,10 +125,11 @@
     const left = Math.max(0, x), top = Math.max(0, y);
     const width = Math.min(SIZE, x + w) - left, height = Math.min(SIZE, y + h) - top;
     if (width < 4 || height < 4) return null;
-    const data = ctx.getImageData(left, top, width, height).data;
+    pick.drawImage(canvas, left, top, width, height, 0, 0, 16, 16);
+    const data = pick.getImageData(0, 0, 16, 16).data;
     const bins = new Array(64).fill(0);
     let n = 0;
-    for (let i = 0; i < data.length; i += 16) {
+    for (let i = 0; i < data.length; i += 4) {
       bins[(data[i] >> 6) * 16 + (data[i + 1] >> 6) * 4 + (data[i + 2] >> 6)]++;
       n++;
     }

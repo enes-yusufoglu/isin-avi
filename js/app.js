@@ -30,6 +30,11 @@
   const lastSeen = {}; // işaret no -> ekranda son görüldüğü yer
   let dummy = { hp: R.hp, parts: {} }; // insan avında karşıdakinin canı
   let smoothed = [];
+  let latest = null; // son taramanın sonucu
+  let lastHit = null; // nişangâhta birinin görüldüğü son tarama
+  let pending = null; // kişi henüz tanınmadan atılan, sonucu beklenen atış
+  let worn = { at: 0, list: [] }; // son okunan göğüs işaretleri
+  let frameTime = -1;
   let kitsSeen = 0;
   let calm = localStorage.getItem('recoil') === '0';
   const PART_NAMES = { head: 'KAFA', torso: 'GÖVDE', leftArm: 'SOL KOL', rightArm: 'SAĞ KOL', leftLeg: 'SOL BACAK', rightLeg: 'SAĞ BACAK' };
@@ -349,10 +354,15 @@
       return target ? { zone: 'body', part: 'torso', tag: target.tag } : {};
     }
     const zoom = Scope.level();
-    const frame = Vision.detect(video, zoom);
+    // Kim olduğunu ayırmak yalnızca iki ve daha fazla rakipte gerekir; işaret okuma saniyede birkaç kez yeter.
+    const rivals = human ? [] : opponents();
+    const frame = Vision.detect(video, zoom, rivals.length);
     if (!frame) return {};
     const { crop } = frame;
-    const inCrop = Device.markers(video, zoom).map((m) => ({ id: m.id, x: (m.x - crop.x) / crop.side, y: (m.y - crop.y) / crop.side }));
+    const several = rivals.length > 1;
+    const now = performance.now();
+    if (several && now - worn.at > 250) worn = { at: now, list: Device.markers(video, zoom) };
+    const inCrop = several ? worn.list.map((m) => ({ id: m.id, x: (m.x - crop.x) / crop.side, y: (m.y - crop.y) / crop.side })) : [];
     const aim = { x: 0.5, y: 0.5 };
     let best = {};
     let near = null; // kilit için nişangâha en yakın kişi
@@ -360,12 +370,17 @@
     for (const lm of frame.people) {
       const body = Body.measure(lm);
       if (!body) continue;
-      const worn = inCrop.find((m) => m.id < R.maxPlayers && Body.wears(lm, m));
-      const color = Vision.color(lm);
-      if (worn && color) signatures[worn.id] = color;
-      const spot = Body.locate(lm, aim);
+      const mark = inCrop.find((m) => m.id < R.maxPlayers && Body.wears(lm, m));
+      const color = several ? Vision.color(lm) : null;
+      if (mark && color) signatures[mark.id] = color;
+      const spot = Body.aimAt(lm, aim);
       const zone = spot?.zone;
-      const tag = human ? null : Body.identify(worn ? worn.id : null, color, signatures, opponents());
+      let tag = human ? null : Body.identify(mark ? mark.id : null, color, signatures, rivals);
+      // Bir an tanınamayan kişi, aynı yerde az önce tanınan kişidir.
+      if (several && !mark && tag === null && latest && now - latest.at < 600) {
+        const before = latest.seen.people.find((q) => Math.hypot(q.lm[11].x - lm[11].x, q.lm[11].y - lm[11].y) < 0.08);
+        if (before && rivals.includes(before.tag)) tag = before.tag;
+      }
       const meters = Body.distance(lm, zoom);
       people.push({ lm, tag });
       const off = Math.hypot(body.shoulders.x - aim.x, (body.shoulders.y + body.hips.y) / 2 - aim.y);
@@ -390,14 +405,44 @@
     flash('shot-result');
   }
 
+  const miss = () => shotResult('ISKA');
+
   function shootAtCamera() {
     if (human && Vision.status() !== 'ready') return shotResult(Vision.status() === 'failed' ? 'İNSAN TANIMA YOK' : 'HAZIRLANIYOR…', '#ffd980');
-    const seen = look();
+    if (pending) miss(); // bir önceki atış kimseyi bulamadan yenisi geldi
+    pending = null;
+    const now = performance.now();
+    // Az önceki tarama hedefi gösteriyorsa beklemeden vurulur.
+    let seen = latest && now - latest.at < 90 && latest.seen.zone ? latest.seen : null;
+    if (!seen) {
+      seen = look();
+      remember(seen);
+    }
+    if (seen.zone) return strike(seen, weapon);
+    if (seen.locked) return miss(); // kişi görülüyor ama nişan dışında
+    // Kimse seçilemedi: bu kare bulanık olabilir ya da tanıma henüz yetişmemiştir.
+    if (lastHit && now - lastHit.at < 250) return strike(lastHit.seen, weapon);
+    if (Vision.status() !== 'ready') return miss();
+    pending = { until: now + 400, weapon };
+  }
+
+  // Bekleyen atış: sonraki taramalarda hedef çıkarsa isabet, süre dolarsa ıska.
+  function settle(seen) {
+    if (!pending) return;
+    const shot = pending;
+    if (seen.zone && performance.now() <= shot.until + 100) {
+      pending = null;
+      strike(seen, shot.weapon);
+    } else if (seen.locked || performance.now() > shot.until) {
+      pending = null;
+      miss();
+    }
+  }
+
+  function strike(seen, gun) {
     const { zone, tag, far, part } = seen;
-    remember(seen);
-    if (!zone) return shotResult('ISKA');
     const [label, color] = ZONES[zone];
-    const damage = Game.damageFor(zone, weapon, far);
+    const damage = Game.damageFor(zone, gun, far);
     const text = zone === 'block' ? label : `${far ? 'UZAKTAN ' : ''}${zone === 'limb' ? PART_NAMES[part] : label}`;
     if (human) {
       shotResult(text, color);
@@ -421,8 +466,8 @@
       Fx.burst(color, 8);
       Device.sounds.block();
     }
-    if (isHost) referee(myId, tag, zone, { weapon, far, part });
-    else if (!link?.send({ t: 'hit', id: myId, tag, zone, weapon, far, part })) shotResult('BAĞLANTI YOK', '#ffd980');
+    if (isHost) referee(myId, tag, zone, { weapon: gun, far, part });
+    else if (!link?.send({ t: 'hit', id: myId, tag, zone, weapon: gun, far, part })) shotResult('BAĞLANTI YOK', '#ffd980');
   }
 
   function hitDummy(part, damage) {
@@ -518,7 +563,7 @@
   function visionNote() {
     const status = Vision.status();
     const text = status === 'loading' ? 'İnsan tanıma yükleniyor…' : status === 'failed' ? 'İnsan tanıma açılamadı: yalnızca işaretle vuruluyor' : '';
-    $('vision-status').textContent = text;
+    setText('vision-status', text);
     $('vision-status').hidden = !text || training;
   }
 
@@ -570,6 +615,8 @@
   function resetAmmo() {
     clearTimeout(reloadTimer);
     releaseFire();
+    pending = latest = lastHit = null;
+    worn = { at: 0, list: [] };
     ammo = R.magazine;
     reloading = false;
     renderAmmo();
@@ -654,30 +701,46 @@
   // Kamerayı sürekli izler: insanı çerçeveler, nişangâhtaki rakibin adını gösterir.
   function aimLoop() {
     const started = performance.now();
-    const active = (human || (state && state.phase === 'play')) && cameraOk && !document.hidden;
+    const active = !training && (human || (state && state.phase === 'play')) && cameraOk && !document.hidden;
     if (!training) visionNote();
     try {
       if (active) {
-        const seen = look();
-        remember(seen);
-        drawPeople(seen);
-        showLock(seen);
-        const target = !human && seen.zone && Object.values(state.players).find((p) => p.tag === seen.tag);
-        const name = !seen.zone ? '' : seen.zone === 'block' ? 'BLOK' : target ? target.name : 'İNSAN';
-        $('target-name').textContent = name;
-        $('crosshair').classList.toggle('locked', Boolean(name) && seen.zone !== 'block');
+        // Kamera yeni kare vermediyse aynı görüntü yeniden taranmaz.
+        if ($('video').currentTime !== frameTime) {
+          frameTime = $('video').currentTime;
+          scanFrame();
+        } else if (pending) settle({});
       } else if (!training) {
+        pending = latest = null;
         drawPeople(null);
         Fx.lock(null);
-        $('range').textContent = '';
-        $('target-name').textContent = '';
+        setText('range', '');
+        setText('target-name', '');
         $('crosshair').classList.remove('locked');
       }
     } catch (e) {
       console.warn(e);
     }
-    // Yavaş telefonda arayüz takılmasın diye araya boşluk bırakılır.
-    setTimeout(aimLoop, Math.max(25, 70 - (performance.now() - started)));
+    // Tarama süresiyle orantılı bir boşluk: hızlı telefonda sık taranır, yavaşta dokunuşlar takılmaz.
+    const spent = performance.now() - started;
+    setTimeout(aimLoop, active ? Math.min(60, Math.max(10, spent * 0.4)) : 100);
+  }
+
+  function scanFrame() {
+    const seen = look();
+    const now = performance.now();
+    remember(seen);
+    settle(seen);
+    // Tek karelik kopmada çerçeve yanıp sönmesin.
+    if (!seen.people?.length && latest?.seen.people.length && now - latest.at < 200) return;
+    latest = seen.frame ? { at: now, seen } : null;
+    if (seen.zone) lastHit = { at: now, seen };
+    drawPeople(seen);
+    showLock(seen);
+    const target = !human && seen.zone && Object.values(state.players).find((p) => p.tag === seen.tag);
+    const name = !seen.zone ? '' : seen.zone === 'block' ? 'BLOK' : target ? target.name : 'İNSAN';
+    setText('target-name', name);
+    $('crosshair').classList.toggle('locked', Boolean(name) && seen.zone !== 'block');
   }
 
   // ---------- ekranlar ----------
@@ -734,8 +797,10 @@
 
   function renderLobby() {
     const players = Object.values(state.players).filter((p) => !p.gone);
-    $('players').replaceChildren(...players.map((p) =>
+    const list = JSON.stringify([state.teams, players.map((p) => [p.id, p.name, p.tag, p.team])]);
+    if ($('players').dataset.list !== list) $('players').replaceChildren(...players.map((p) =>
       playerRow(p, `işaret ${p.tag + 1}${state.teams ? ' · ' + TEAM_NAMES[p.team] : ''}`)));
+    $('players').dataset.list = list;
     $('player-count').textContent = `${players.length}/${R.maxPlayers}`;
     $('teams').checked = state.teams;
     $('teams').disabled = !isHost;

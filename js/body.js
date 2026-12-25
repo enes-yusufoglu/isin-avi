@@ -23,7 +23,7 @@
     const hips = seen(lm[L_HIP]) && seen(lm[R_HIP]) ? mid(lm[L_HIP], lm[R_HIP]) : { x: shoulders.x, y: shoulders.y + width * 1.4 };
     const height = Math.max(dist(shoulders, hips), width * 0.8);
     const size = Math.max(width, height * 0.65); // yan duran kişide omuz dar görünür
-    if (size < 0.035) return null;
+    if (size < 0.022) return null;
     return { shoulders, hips, height, size, half: Math.max(width, size * 0.6) / 2 };
   }
 
@@ -114,6 +114,24 @@
     return body ? (0.54 * zoom) / body.height : null;
   }
 
+  // İskeleti çıkarılamayacak kadar uzaktaki kişi için kutudan tahmini iskelet (kollar bilinmez).
+  function fromBox({ x, y, w, h }) {
+    const lm = Array.from({ length: 33 }, () => ({ x: 0, y: 0, visibility: 0 }));
+    const center = x + w / 2;
+    const half = Math.min(w * 0.65, h * 0.24) / 2;
+    const put = (i, dx, dy) => { lm[i] = { x: center + dx, y: y + h * dy, visibility: 1 }; };
+    put(NOSE, 0, 0.09);
+    put(L_SH, half, 0.2);
+    put(R_SH, -half, 0.2);
+    put(L_HIP, half * 0.7, 0.52);
+    put(R_HIP, -half * 0.7, 0.52);
+    put(25, half * 0.6, 0.74);
+    put(26, -half * 0.6, 0.74);
+    put(27, half * 0.6, 0.95);
+    put(28, -half * 0.6, 0.95);
+    return lm;
+  }
+
   const similarity = (a, b) => a.reduce((s, v, i) => s + Math.min(v, b[i]), 0);
 
   // Kim bu? Önce işaret, sonra öğrenilen kıyafet rengi, tek rakip varsa o.
@@ -127,7 +145,7 @@
     return scores[0][1];
   }
 
-  const api = { aimAt, locate, distance, measure, zoneAt, guarding, wears, identify, similarity };
+  const api = { fromBox, aimAt, locate, distance, measure, zoneAt, guarding, wears, identify, similarity };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Body = api;
 })(this);

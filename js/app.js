@@ -356,7 +356,7 @@
     const zoom = Scope.level();
     // Kim olduğunu ayırmak yalnızca iki ve daha fazla rakipte gerekir; işaret okuma saniyede birkaç kez yeter.
     const rivals = human ? [] : opponents();
-    const frame = Vision.detect(video, zoom, rivals.length);
+    const frame = Vision.detect(video, zoom);
     if (!frame) return {};
     const { crop } = frame;
     const several = rivals.length > 1;

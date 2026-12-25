@@ -1,9 +1,9 @@
 // Önce ağ, ağ yoksa önbellek: güncellemeler hemen gelir, uygulama yine de açılır.
-const CACHE = 'isinavi-v9';
+const CACHE = 'isinavi-v10';
 const MODELS = 'isinavi-models-1'; // insan tanıma dosyaları bir kez indirilir
 const FILES = ['./', 'style.css', 'manifest.webmanifest', 'icons/icon-192.png',
   'vendor/peerjs.min.js', 'vendor/qrcode.js', 'vendor/cv.js', 'vendor/aruco.js', 'vendor/aruco_mip_25h7.js',
-  'js/game.js', 'js/aim.js', 'js/relay.js', 'js/net.js', 'js/device.js', 'js/train.js', 'js/body.js', 'js/vision.js', 'js/scope.js', 'js/fx.js', 'js/avatar.js', 'theme.css', 'js/app.js'];
+  'js/game.js', 'js/aim.js', 'js/relay.js', 'js/net.js', 'js/device.js', 'js/train.js', 'js/body.js', 'js/tracker.js', 'js/vision.js', 'js/scope.js', 'js/fx.js', 'js/avatar.js', 'theme.css', 'js/app.js'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));

@@ -61,6 +61,23 @@
     return player;
   }
 
+  // Maçta sekmesini kapatıp dönen oyuncu yeni kimlikle gelir: aynı adlı ayrılmış kaydı devralır.
+  function reclaim(state, id, name, idle = (p) => p.gone) {
+    const old = list(state).find((p) => idle(p) && p.name === cleanName(name));
+    if (!old) return null;
+    delete state.players[old.id];
+    delete old.gone;
+    old.id = id;
+    state.players[id] = old;
+    return old;
+  }
+
+  // Lobiye dönerken ayrılmış oyuncular silinir (işaretleri boşa çıksın).
+  function toLobby(state) {
+    for (const p of list(state)) if (p.gone) delete state.players[p.id];
+    state.phase = 'lobby';
+  }
+
   function removePlayer(state, id) {
     if (state.phase === 'lobby') delete state.players[id];
     else if (state.players[id]) state.players[id].gone = true; // maçta ayrılan vurulamaz, puanı kalır
@@ -154,7 +171,7 @@
     return { ...state, endsAt: move(state.endsAt), players };
   }
 
-  const api = { RULES, heal, damageFor, createState, addPlayer, removePlayer, start, tick, hit, ranking, shiftTimes, cleanName };
+  const api = { RULES, reclaim, toLobby, heal, damageFor, createState, addPlayer, removePlayer, start, tick, hit, ranking, shiftTimes, cleanName };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Game = api;
 })(this);

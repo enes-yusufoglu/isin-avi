@@ -53,6 +53,7 @@
         <li>Mermi bitince kendi dolar; ↻ ya da telefonu sallamak da doldurur.</li>
         <li>Dürbün: kenardaki kol, + / − ya da iki parmakla 4× yakınlaş.</li>
         <li>Keskin silah 2 kat vurur ama yavaştır ve 4 mermi harcar. Uzaktan (yaklaşık 7 m üstü) isabet ayrıca güçlüdür.</li>
+        <li>Bazı mobil ağlarda telefonlar doğrudan bağlanamaz. O zaman oyun bilgileri (takma ad, puan) şifrelenmiş olarak herkese açık bir sunucudan geçer. Kamera görüntüsü hiçbir yere gönderilmez.</li>
         <li>Çevrene dikkat et, koşarken ekrana bakma.</li>
       </ul>
     </details>
@@ -178,6 +179,7 @@
     <button id="result-home" class="link">Ana sayfa</button>
   </section>
 
+  <p id="net-status" role="status" hidden></p>
   <div id="toasts" aria-live="polite"></div>
 
   <script src="vendor/peerjs.min.js"></script>
@@ -187,6 +189,7 @@
   <script src="vendor/aruco_mip_25h7.js"></script>
   <script src="js/game.js"></script>
   <script src="js/aim.js"></script>
+  <script src="js/relay.js"></script>
   <script src="js/net.js"></script>
   <script src="js/device.js"></script>
   <script src="js/train.js"></script>

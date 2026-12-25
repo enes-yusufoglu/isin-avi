@@ -110,3 +110,6 @@ li { border-radius: 0; border-left: 3px solid var(--line); }
 #play.calm.shake #video, #play.calm.shake #overlay, #play.calm.shake #scope, #play.calm #crosshair.kick, #play.calm #crosshair.kick ~ #gun { animation: none !important; }
 @media (max-height: 640px) { #gun { width: 100px; } #doll { display: none; } .logo { width: 70px; } }
 @media (prefers-reduced-motion: reduce) { button.primary::after, #fire::before, .logo .hex { animation: none; } }
+
+#net-status{position:fixed;left:50%;transform:translateX(-50%);top:calc(64px + env(safe-area-inset-top));z-index:60;margin:0;padding:8px 14px;border-radius:10px;background:#ffb020;color:#14100a;font-weight:700;font-size:13px;white-space:nowrap;pointer-events:none}
+#net-status[hidden]{display:none}

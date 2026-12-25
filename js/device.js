@@ -9,16 +9,30 @@
   canvas.width = canvas.height = CROP;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
-  async function startCamera(video) {
-    if (video.srcObject && video.srcObject.active) return;
-    video.srcObject = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-    });
-    await video.play();
+  const cameraLive = (video) => Boolean(video.srcObject && video.srcObject.getVideoTracks().some((t) => t.readyState === 'live'));
+
+  let opening = null; // aynı anda iki kez kamera istenmesin
+  let wanted = 0;
+  function startCamera(video) {
+    if (opening) return opening;
+    opening = (async () => {
+      if (!cameraLive(video)) {
+        const ticket = ++wanted;
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        });
+        if (ticket !== wanted) return stream.getTracks().forEach((t) => t.stop());
+        video.srcObject = stream;
+      }
+      await video.play().catch(() => {});
+    })().finally(() => (opening = null));
+    return opening;
   }
 
   function stopCamera(video) {
+    wanted++; // açılmakta olan kamera da kapatılsın
+    opening = null;
     if (video.srcObject) video.srcObject.getTracks().forEach((t) => t.stop());
     video.srcObject = null;
   }
@@ -129,5 +143,5 @@
     if (document.visibilityState === 'visible' && lock) keepAwake();
   });
 
-  window.Device = { startCamera, stopCamera, scan, markers, markerSVG, unlockAudio, sounds, vibrate, watchShake, keepAwake, isMuted, setMuted };
+  window.Device = { startCamera, stopCamera, cameraLive, scan, markers, markerSVG, unlockAudio, sounds, vibrate, watchShake, keepAwake, isMuted, setMuted };
 })();

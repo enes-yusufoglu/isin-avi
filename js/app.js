@@ -14,6 +14,8 @@
   let isHost = false;
   let state = null; // zamanlar bu telefonun saatine göre
   let lastState = 0;
+  let myName = '';
+  let attempts = 0; // vazgeçilen bağlantı denemesi sonradan tamamlanırsa yok sayılır
   let timers = [];
   const seen = {}; // hakem: oyuncu -> son mesaj zamanı
 
@@ -68,8 +70,21 @@
     $('create-label').textContent = on ? 'Bağlanıyor…' : 'Oda kur';
   }
 
-  async function enter(code, host) {
-    const name = Game.cleanName($('name').value);
+  // Sayfa yenilenirse (ya da telefon sekmeyi boşaltırsa) odaya kaldığı yerden dönülür.
+  const SESSION = 'oturum';
+  function saveSession() {
+    if (!link) return;
+    sessionStorage.setItem(SESSION, JSON.stringify({ room, host: isHost, name: myName, at: Date.now(), state: isHost ? state : null }));
+  }
+
+  function netStatus(text) {
+    $('net-status').textContent = text;
+    $('net-status').hidden = !text;
+  }
+
+  async function enter(code, host, saved = null, tries = 0) {
+    const name = saved ? saved.name : Game.cleanName($('name').value);
+    myName = name;
     localStorage.setItem('name', name);
     Device.unlockAudio();
     Device.watchShake(reload);
@@ -81,24 +96,36 @@
     lastState = Date.now();
     busy(true);
     Vision.load(); // maç başlamadan hazır olsun
+    const attempt = ++attempts;
+    let joined;
     try {
-      link = await Net.join(room, receive, isHost);
+      joined = await Net.join(room, receive, isHost, { resume: Boolean(saved) });
     } catch (e) {
+      if (attempt !== attempts) return;
+      if (e.message === 'taken' && !saved && tries < 3) return enter(newCode(), true, null, tries + 1);
+      sessionStorage.removeItem(SESSION);
+      show('home');
       busy(false);
       $('home-error').textContent = {
         missing: 'Bu kodla açık bir oda bulunamadı.',
         taken: 'Bu kod kullanımda, tekrar dene.',
-      }[e.message] || 'Bağlanılamadı. İnterneti ya da aynı Wi-Fi ağını deneyin.';
+      }[e.message] || 'Bağlanılamadı. İnternet bağlantını kontrol edip tekrar dene.';
       return;
     }
+    if (attempt !== attempts) return joined.close();
+    link = joined;
     busy(false);
+    lastState = Date.now();
+    if (link.mode() === 'relay') toast('Yedek sunucu üzerinden bağlandı');
     $('room-code').textContent = room;
-    history.replaceState(null, '', '?oda=' + room); // sayfa yenilenirse kod hazır gelsin
+    const extra = new URLSearchParams(location.search).get('aktarma') ? '&aktarma=1' : '';
+    history.replaceState(null, '', '?oda=' + room + extra); // sayfa yenilenirse kod hazır gelsin
     drawJoinQr();
 
     if (isHost) {
-      state = Game.createState();
+      state = saved?.state || Game.createState();
       Game.addPlayer(state, myId, name);
+      for (const id of Object.keys(state.players)) seen[id] = Date.now();
       publish();
       render();
     } else {
@@ -106,18 +133,30 @@
       link.send({ t: 'join', id: myId, name });
       show('wait');
     }
+    saveSession();
 
+    let beat = Date.now();
     timers.push(setInterval(() => {
+      const now = Date.now();
+      // Uygulama arka planda donduysa geçen süre başkalarının kopması sayılmaz.
+      if (now - beat > 6000) {
+        lastState = now;
+        for (const id of Object.keys(seen)) seen[id] = now;
+      }
+      beat = now;
       if (isHost) {
-        const now = Date.now();
         for (const id of Object.keys(state.players)) {
-          if (id !== myId && now - seen[id] > 12000) Game.removePlayer(state, id);
+          if (id !== myId && now - seen[id] > 20000 && !state.players[id].gone) Game.removePlayer(state, id);
         }
         publish();
         render();
+        saveSession();
       } else {
         link.send(me() ? { t: 'ping', id: myId } : { t: 'join', id: myId, name });
-        if (Date.now() - lastState > 9000) leave(state ? 'Oda sahibinin bağlantısı koptu.' : 'Bu kodla açık bir oda bulunamadı.');
+        const silent = now - lastState;
+        netStatus(silent > 6000 ? 'Bağlantı koptu, yeniden bağlanılıyor…' : '');
+        if (silent > (state ? 90000 : 25000)) return leave(state ? 'Oda sahibinin bağlantısı koptu.' : 'Odaya bağlanılamadı, tekrar dene.');
+        saveSession();
       }
     }, 2000));
 
@@ -128,10 +167,14 @@
   }
 
   function leave(message = '') {
+    attempts++;
+    sessionStorage.removeItem(SESSION);
+    netStatus('');
+    busy(false);
     timers.forEach(clearInterval);
     timers = [];
     if (link) {
-      link.send({ t: 'leave', id: myId });
+      link.send(isHost ? { t: 'bye' } : { t: 'leave', id: myId });
       link.close();
     }
     link = null;
@@ -147,16 +190,23 @@
   // ---------- mesajlar ----------
 
   function publish(event) {
+    if (!link) return;
     const now = Date.now();
     link.send({ t: 'state', state: Game.shiftTimes(state, -now), event });
   }
 
   function receive(msg) {
-    if (!state && isHost) return;
+    if (!msg || typeof msg !== 'object' || (isHost && (!state || !link))) return;
     if (isHost) {
+      if (typeof msg.id !== 'string' || msg.id === myId) return;
       seen[msg.id] = Date.now();
+      const back = state.players[msg.id];
+      if (back?.gone && msg.t !== 'leave') {
+        delete back.gone; // kopup dönen oyuncu yeniden oyunda
+        publish();
+      }
       if (msg.t === 'join') {
-        const known = state.players[msg.id];
+        const known = state.players[msg.id] || (state.phase !== 'lobby' && Game.reclaim(state, msg.id, msg.name, (p) => p.id !== myId && (p.gone || Date.now() - seen[p.id] > 5000)));
         if (!known && state.phase !== 'lobby') return link.send({ t: 'reject', id: msg.id, reason: 'Maç başlamış. Bitince tekrar dene.' });
         if (!Game.addPlayer(state, msg.id, msg.name)) return link.send({ t: 'reject', id: msg.id, reason: 'Oda dolu.' });
       } else if (msg.t === 'leave') {
@@ -179,8 +229,10 @@
       return;
     }
     if (msg.t === 'reject' && msg.id === myId) return leave(msg.reason);
+    if (msg.t === 'bye') return leave('Oda sahibi odayı kapattı.');
     if (msg.t !== 'state') return;
     lastState = Date.now();
+    netStatus('');
     state = Game.shiftTimes(msg.state, Date.now());
     if (msg.event) feedback(msg.event);
     render();
@@ -365,7 +417,7 @@
       Device.sounds.block();
     }
     if (isHost) referee(myId, tag, zone, { weapon, far, part });
-    else link.send({ t: 'hit', id: myId, tag, zone, weapon, far, part });
+    else if (!link?.send({ t: 'hit', id: myId, tag, zone, weapon, far, part })) shotResult('BAĞLANTI YOK', '#ffd980');
   }
 
   function hitDummy(part, damage) {
@@ -787,7 +839,7 @@
     }
   };
   $('again').onclick = () => {
-    state.phase = 'lobby';
+    Game.toLobby(state);
     publish();
     render();
   };
@@ -839,7 +891,25 @@
   };
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) $('fire').addEventListener(type, releaseFire);
   $('fire').addEventListener('contextmenu', (e) => e.preventDefault());
-  document.addEventListener('visibilitychange', () => document.hidden && releaseFire());
+  // Ekran kapanıp açılınca ya da internet dönünce bağlantı, kamera ve tanıma toparlanır.
+  function recover() {
+    if (document.hidden) return releaseFire();
+    link?.wake();
+    if (link && !isHost) lastState = Date.now();
+    if ($('play').classList.contains('active')) {
+      openCamera();
+      if (Vision.status() === 'failed') Vision.load();
+    }
+    if (link || training || human) Device.keepAwake();
+  }
+  document.addEventListener('visibilitychange', recover);
+  window.addEventListener('online', recover);
+  window.addEventListener('pageshow', recover);
+  window.addEventListener('pagehide', saveSession);
+  // Başka bir uygulama kamerayı alırsa geri alınır.
+  setInterval(() => {
+    if (!document.hidden && cameraOk && $('play').classList.contains('active') && !Device.cameraLive($('video'))) openCamera();
+  }, 3000);
   $('train').onclick = $('train-again').onclick = startTraining;
   $('human').onclick = startHuman;
   $('result-home').onclick = () => show('home');
@@ -914,4 +984,15 @@
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 
   aimLoop();
+
+  // Yarım kalan oda varsa geri dön.
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(SESSION));
+    if (saved && Date.now() - saved.at < 10 * 60 * 1000 && (!invited || invited === saved.room)) {
+      $('name').value = saved.name;
+      enter(saved.room, saved.host, saved);
+    }
+  } catch (e) {
+    sessionStorage.removeItem(SESSION);
+  }
 })();

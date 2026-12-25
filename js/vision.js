@@ -17,6 +17,7 @@
   let loading = null;
   let status = 'idle'; // idle | loading | ready | failed
   let stamp = 0;
+  let errors = 0;
 
   async function create() {
     const { FilesetResolver, PoseLandmarker } = await import(LIB + '/vision_bundle.mjs');
@@ -62,9 +63,25 @@
     ctx.drawImage(source, crop.x, crop.y, side, side, 0, 0, SIZE, SIZE);
     stamp = Math.max(stamp + 1, Math.round(performance.now()));
     const started = performance.now();
-    const result = landmarker.detectForVideo(canvas, stamp);
+    let result;
+    try {
+      result = landmarker.detectForVideo(canvas, stamp);
+      errors = 0;
+    } catch (e) {
+      // Uygulama arka plandan dönünce ekran kartı bağlamı ölmüş olabilir: model yeniden kurulur.
+      if (++errors >= 5) restart();
+      return null;
+    }
     if (kind === 'full' && result.landmarks.length) measureSpeed(performance.now() - started);
     return { people: result.landmarks, crop };
+  }
+
+  function restart() {
+    errors = 0;
+    try { landmarker.close(); } catch (e) { /* zaten bozuk */ }
+    landmarker = null;
+    loading = null;
+    load();
   }
 
   function measureSpeed(ms) {

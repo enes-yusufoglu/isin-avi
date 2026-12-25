@@ -45,14 +45,14 @@
       <summary>Nasıl oynanır?</summary>
       <ul>
         <li>Biri oda kurar, diğerleri kod ya da QR ile katılır.</li>
-        <li>Atış yalnızca kamera bir insan gördüğünde sayılır. Kafa 30, gövde 18, kol ve bacak 9 hasar. Vurulan parça kırılıp kızarır.</li>
-        <li>Her 300 puanda bir can paketi kazanırsın: basınca canın 100 olur.</li>
+        <li>Ekrana dokun ya da ATEŞ'e bas: her dokunuş tek atış.</li>
+        <li>Atış yalnızca kamera bir insan gördüğünde sayılır.</li>
+        <li>Herkesin 5 canı var. Kafa vuruşu neredeyse bir can, gövde yarım can, kol ve bacak daha az götürür.</li>
+        <li>Canı biten elenir. Ayakta kalan son oyuncu (ya da takım) kazanır. Süre biterse canı en çok olan kazanır.</li>
         <li>Korunmak için kollarını göğsünün ya da yüzünün önünde X yap. Kalkan kol da arkasını korur.</li>
         <li>Üç ve daha fazla kişide herkes “İşaretim” karesini göğsüne takar: kimin vurulduğu böyle anlaşılır.</li>
-        <li>Rakibin karesine nişan al ve ateş et. Basılı tutarsan seri atar.</li>
-        <li>Mermi bitince kendi dolar; ↻ ya da telefonu sallamak da doldurur.</li>
+        <li>Mermi bitince kendiliğinden dolmaz: telefonu salla, kısa sürede dolar.</li>
         <li>Dürbün: kenardaki kol, + / − ya da iki parmakla 4× yakınlaş.</li>
-        <li>Keskin silah 2 kat vurur ama yavaştır ve 4 mermi harcar. Uzaktan (yaklaşık 7 m üstü) isabet ayrıca güçlüdür.</li>
         <li>Bazı mobil ağlarda telefonlar doğrudan bağlanamaz. O zaman oyun bilgileri (takma ad, puan) şifrelenmiş olarak herkese açık bir sunucudan geçer. Kamera görüntüsü hiçbir yere gönderilmez.</li>
         <li>Çevrene dikkat et, koşarken ekrana bakma.</li>
       </ul>
@@ -148,19 +148,17 @@
     <div id="board" hidden><ul id="board-list"></ul></div>
     <p id="camera-error" class="note" hidden>Kamera açılamadı. Tarayıcı ayarlarından kamera iznini ver ve sayfayı yenile.</p>
     <div class="bottom">
-      <div class="bars">
-        <div class="bar shield"><i id="shield"></i></div>
-        <div class="bar hp"><i id="hp"></i></div>
-        <span id="hp-text">100</span>
-      </div>
       <div class="controls">
-        <button id="reload"><svg class="ic" aria-hidden="true"><use href="#i-reload"/></svg><small id="ammo">8/8</small></button>
-        <button id="heal" aria-label="Can paketi"><svg class="ic" aria-hidden="true"><use href="#i-med"/></svg><small id="kits">0</small></button>
-        <button id="weapon"><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg><small>Lazer</small></button>
+        <button id="reload" aria-label="Şarjör"><svg class="ic" aria-hidden="true"><use href="#i-reload"/></svg><small id="ammo">8/8</small></button>
         <button id="fire" aria-label="Ateş">ATEŞ</button>
       </div>
     </div>
-    <div id="down" hidden><p>İNDİRİLDİN</p><strong id="down-count">5</strong></div>
+    <div id="duel">
+      <div class="card foe" id="foe-card"><b id="foe-name">RAKİP</b><div class="lives" id="foe-lives"></div><small id="foe-more"></small></div>
+      <div class="card mine" id="my-card"><b id="my-name">SEN</b><div class="lives" id="my-lives"></div></div>
+    </div>
+    <p id="shake-hint" hidden>ŞARJÖR BOŞ<small>Telefonu salla</small></p>
+    <div id="down" hidden><p>ELENDİN</p><small>Maç bitince sonuç görünür.</small></div>
   </section>
 
   <section id="over" class="screen">

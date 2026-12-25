@@ -1,5 +1,5 @@
 // Önce ağ, ağ yoksa önbellek: güncellemeler hemen gelir, uygulama yine de açılır.
-const CACHE = 'isinavi-v10';
+const CACHE = 'isinavi-v11';
 const MODELS = 'isinavi-models-1'; // insan tanıma dosyaları bir kez indirilir
 const FILES = ['./', 'style.css', 'manifest.webmanifest', 'icons/icon-192.png',
   'vendor/peerjs.min.js', 'vendor/qrcode.js', 'vendor/cv.js', 'vendor/aruco.js', 'vendor/aruco_mip_25h7.js',

@@ -4,31 +4,27 @@
 
   const RULES = {
     maxPlayers: 12,
-    hp: 100,
-    shield: 30,
-    damage: { head: 30, body: 18, limb: 9 },
-    kitEvery: 300, // bu kadar puanda bir can paketi
-    maxKits: 3,
+    lives: 5,
+    hp: 100, // 5 can × 20
+    damage: { head: 18, body: 10, limb: 6 }, // tek vuruş en fazla bir can götürür
+    farPower: 1.1,
+    farPoints: 5,
     magazine: 8,
-    fireDelay: 260,
-    reloadTime: 1100,
-    respawnTime: 5000,
+    fireDelay: 320,
+    reloadTime: 1500, // sallamadan sonra dolma süresi
     protectTime: 2000,
     killPoints: 100,
-    weapons: {
-      lazer: { delay: 260, power: 1, ammo: 1 },
-      keskin: { delay: 900, power: 1.6, ammo: 4 },
-    },
-    farPower: 1.25,
-    farPoints: 10,
+    goneTime: 30000, // bağlantısı kopan oyuncu bu kadar beklenir
   };
 
-  // Bölge, silah ve uzaklığa göre hasar.
-  function damageFor(zone, weapon, far) {
+  // Vuruş kalitesine (bölge, uzaklık) göre hasar.
+  function damageFor(zone, far) {
     const base = RULES.damage[zone] || RULES.damage.body;
-    const power = (RULES.weapons[weapon] || RULES.weapons.lazer).power;
-    return Math.round(base * power * (far ? RULES.farPower : 1));
+    return Math.round(base * (far ? RULES.farPower : 1));
   }
+
+  // Kalan can sayısı (yarım kalan can da sayılır).
+  const lives = (hp) => Math.ceil(hp / (RULES.hp / RULES.lives));
 
   function createState() {
     return { phase: 'lobby', teams: false, minutes: 5, endsAt: 0, players: {} };
@@ -37,7 +33,7 @@
   const list = (state) => Object.values(state.players);
 
   function freshStats() {
-    return { hp: RULES.hp, shield: RULES.shield, score: 0, kills: 0, deaths: 0, downUntil: 0, safeUntil: 0, lastHit: 0, streak: 0, parts: {}, kits: 0, kitAt: RULES.kitEvery };
+    return { hp: RULES.hp, score: 0, kills: 0, out: 0, safeUntil: 0, lastHit: 0, parts: {} };
   }
 
   function cleanName(name) {
@@ -49,6 +45,7 @@
     if (existing) {
       existing.name = cleanName(name);
       delete existing.gone;
+      delete existing.goneAt;
       return existing;
     }
     const used = new Set(list(state).map((p) => p.tag));
@@ -67,6 +64,7 @@
     if (!old) return null;
     delete state.players[old.id];
     delete old.gone;
+    delete old.goneAt;
     old.id = id;
     state.players[id] = old;
     return old;
@@ -78,9 +76,13 @@
     state.phase = 'lobby';
   }
 
-  function removePlayer(state, id) {
-    if (state.phase === 'lobby') delete state.players[id];
-    else if (state.players[id]) state.players[id].gone = true; // maçta ayrılan vurulamaz, puanı kalır
+  // left: oyuncu kendi isteğiyle çıktı (beklenmez).
+  function removePlayer(state, id, now = Date.now(), left = false) {
+    if (state.phase === 'lobby') return void delete state.players[id];
+    const p = state.players[id];
+    if (!p) return;
+    p.gone = true; // maçta ayrılan vurulamaz
+    p.goneAt = left ? now - RULES.goneTime : now;
   }
 
   function start(state, now) {
@@ -93,85 +95,73 @@
     return true;
   }
 
-  // Süresi dolan canlanmaları ve maç sonunu işler.
-  function tick(state, now) {
-    let changed = false;
-    if (state.phase !== 'play') return changed;
-    for (const p of list(state)) {
-      if (p.downUntil && now >= p.downUntil) {
-        Object.assign(p, { hp: RULES.hp, shield: RULES.shield, downUntil: 0, safeUntil: now + RULES.protectTime, parts: {} });
-        changed = true;
-      }
-    }
-    if (now >= state.endsAt) {
-      state.phase = 'over';
-      changed = true;
-    }
-    return changed;
+  // Ayakta kalan taraflar (takımlı oyunda takım, değilse oyuncu).
+  function standing(state, now) {
+    const alive = list(state).filter((p) => !p.out && !(p.gone && now - p.goneAt >= RULES.goneTime));
+    return new Set(alive.map((p) => (state.teams ? p.team : p.id))).size;
   }
 
-  function hit(state, shooterId, tag, now, zone = 'body', { weapon = 'lazer', far = false, part = null } = {}) {
+  function finishIfDone(state, now) {
+    if (state.phase !== 'play' || (standing(state, now) > 1 && now < state.endsAt)) return false;
+    state.phase = 'over';
+    return true;
+  }
+
+  const tick = (state, now) => finishIfDone(state, now);
+
+  function hit(state, shooterId, tag, now, zone = 'body', { far = false, part = null } = {}) {
     if (state.phase !== 'play' || now >= state.endsAt) return null;
     const shooter = state.players[shooterId];
     const target = list(state).find((p) => p.tag === tag);
     if (!shooter || !target || shooter === target || target.gone) return null;
-    if (shooter.downUntil || target.downUntil || now < target.safeUntil) return null;
+    if (shooter.out || target.out || now < target.safeUntil) return null;
     if (state.teams && shooter.team === target.team) return null;
-    const gun = RULES.weapons[weapon] || RULES.weapons.lazer;
-    if (now - shooter.lastHit < gun.delay - 100) return null;
+    if (now - shooter.lastHit < RULES.fireDelay - 100) return null;
     shooter.lastHit = now;
     if (zone === 'block') return { from: shooter.id, to: target.id, blocked: true };
 
-    const damage = damageFor(zone, weapon, far);
-    const absorbed = Math.min(target.shield, damage);
-    target.shield -= absorbed;
-    target.hp = Math.max(0, target.hp - (damage - absorbed));
-    shooter.score += Math.ceil(damage / 2) + (far ? RULES.farPoints : 0);
+    const damage = damageFor(zone, far);
+    const before = lives(target.hp);
+    target.hp = Math.max(0, target.hp - damage);
+    shooter.score += damage + (far ? RULES.farPoints : 0);
     const where = part || { head: 'head', body: 'torso', limb: 'leftArm' }[zone] || 'torso';
     target.parts[where] = (target.parts[where] || 0) + damage;
     const killed = target.hp === 0;
     if (killed) {
-      target.downUntil = now + RULES.respawnTime;
-      target.deaths++;
-      target.streak = 0;
-      shooter.streak++;
+      target.out = now;
       shooter.kills++;
       shooter.score += RULES.killPoints;
     }
-    award(shooter);
-    return { from: shooter.id, to: target.id, killed, part: where, zone, damage, far, streak: shooter.streak, shield: target.shield > 0 };
+    finishIfDone(state, now);
+    return { from: shooter.id, to: target.id, killed, part: where, zone, damage, far, left: lives(target.hp), lost: before - lives(target.hp) };
   }
 
-  function award(player) {
-    while (player.score >= player.kitAt) {
-      player.kitAt += RULES.kitEvery;
-      player.kits = Math.min(RULES.maxKits, player.kits + 1);
-    }
-  }
-
-  // Can paketi: canı ve parçaları yeniler.
-  function heal(state, id) {
-    const p = state.players[id];
-    if (state.phase !== 'play' || !p || p.downUntil || !p.kits || p.hp >= RULES.hp) return false;
-    p.kits--;
-    p.hp = RULES.hp;
-    p.parts = {};
-    return true;
-  }
-
+  // Ayakta olan önde; sonra kalan can, sonra puan. Elenenlerde sonra elenen önde.
   function ranking(state) {
-    return list(state).sort((a, b) => b.score - a.score || a.deaths - b.deaths);
+    return list(state).sort((a, b) => Boolean(a.out) - Boolean(b.out) || b.hp - a.hp || b.out - a.out || b.score - a.score);
+  }
+
+  // Kazanan oyuncu (ya da takım numarası); berabereyse null.
+  function winner(state) {
+    if (state.teams) {
+      const sum = (t, key) => list(state).filter((p) => p.team === t && !p.gone).reduce((s, p) => s + p[key], 0);
+      const diff = sum(0, 'hp') - sum(1, 'hp') || sum(0, 'score') - sum(1, 'score');
+      return diff ? (diff > 0 ? 0 : 1) : null;
+    }
+    const [a, b] = ranking(state).filter((p) => !p.gone);
+    if (!a) return null;
+    return b && !a.out && !b.out && a.hp === b.hp && a.score === b.score ? null : a;
   }
 
   // Telefonların saatleri farklı olabilir: ağdan "kalan süre" gönderilir.
   function shiftTimes(state, delta) {
     const move = (t) => (t ? t + delta : 0);
     const players = {};
-    for (const p of list(state)) players[p.id] = { ...p, downUntil: move(p.downUntil), safeUntil: move(p.safeUntil), lastHit: move(p.lastHit) };
+    for (const p of list(state)) players[p.id] = { ...p, out: move(p.out), safeUntil: move(p.safeUntil), lastHit: move(p.lastHit) };
     return { ...state, endsAt: move(state.endsAt), players };
   }
 
-  const api = { RULES, reclaim, toLobby, heal, damageFor, createState, addPlayer, removePlayer, start, tick, hit, ranking, shiftTimes, cleanName };
+  const api = { RULES, reclaim, toLobby, lives, winner, damageFor, createState, addPlayer, removePlayer, start, tick, hit, ranking, shiftTimes, cleanName };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Game = api;
 })(this);

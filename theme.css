@@ -122,3 +122,33 @@ button.primary::after { display: none; }
 #shot-result, .pop { text-shadow: 0 2px 0 #000; }
 .screen.active:not(#play) { animation-duration: .14s; }
 @keyframes urge { 50% { scale: 1.1; } }
+
+/* üstte iki tarafın canı: solda rakip, sağda ben */
+#duel { position: absolute; left: 10px; right: 10px; top: calc(60px + env(safe-area-inset-top)); display: flex; justify-content: space-between; gap: 14px; pointer-events: none; z-index: 1; }
+#duel .card { flex: 1; max-width: 46%; min-width: 0; padding: 6px 8px; background: #070a12cc; font-family: var(--display); }
+#duel .card b { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; letter-spacing: 1px; text-transform: uppercase; }
+#duel .card small { display: block; font-size: 11px; color: var(--muted); }
+#duel .foe { box-shadow: inset 3px 0 0 #ff5a5f; }
+#duel .mine { box-shadow: inset -3px 0 0 var(--accent); text-align: right; }
+.lives { display: flex; gap: 3px; margin-top: 4px; }
+.lives i { flex: 1; height: 13px; background: #ffffff26; transform: skewX(-18deg); overflow: hidden; }
+.lives u { display: block; height: 100%; width: 100%; transition: width .3s; }
+.foe .lives u { background: linear-gradient(90deg, #ff2e4d, #ff8a5c); }
+.mine .lives u { background: linear-gradient(90deg, #1fc99c, #7dffd9); }
+#my-card.on { animation: shake .3s; }
+#play.training #duel { display: none; }
+#board { top: calc(128px + env(safe-area-inset-top)); }
+#net-status { top: calc(128px + env(safe-area-inset-top)); }
+
+/* ateş ortada; şarjör solda */
+.controls { position: relative; justify-content: center; min-height: 112px; }
+#reload { position: absolute; left: 0; bottom: 0; }
+#gun { pointer-events: none; }
+#shake-hint { position: absolute; left: 0; right: 0; top: calc(50% + 118px); margin: 0; text-align: center; font: 900 26px var(--display); letter-spacing: 2px; color: #ffc53d; text-shadow: 0 2px 0 #000; pointer-events: none; }
+#shake-hint small { display: block; font-size: 15px; color: #fff; letter-spacing: 1px; }
+#shake-hint[hidden] { display: none; }
+#down { pointer-events: auto; background: #2a0007b3; z-index: 0; }
+#down small { font-size: 15px; font-weight: 400; }
+#vision-status { top: calc(124px + env(safe-area-inset-top)); }
+#toasts { top: calc(132px + env(safe-area-inset-top)); }
+.top { z-index: 2; }

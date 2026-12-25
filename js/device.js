@@ -122,18 +122,29 @@
   const vibrate = (pattern) => navigator.vibrate && navigator.vibrate(pattern);
 
   let shaking = false;
+  let sensed = false; // hareket verisi gerçekten geliyor mu
   async function watchShake(onShake) {
     if (shaking || !window.DeviceMotionEvent) return;
     if (DeviceMotionEvent.requestPermission) {
       const answer = await DeviceMotionEvent.requestPermission().catch(() => 'denied');
-      if (answer !== 'granted') return;
+      if (answer !== 'granted' || shaking) return;
     }
     shaking = true;
     let last = 0;
+    let before = null;
     window.addEventListener('devicemotion', (e) => {
-      const a = e.acceleration;
-      if (!a || a.x === null) return;
-      if (Math.hypot(a.x, a.y, a.z) > 18 && Date.now() - last > 1000) {
+      let a = e.acceleration;
+      let force = 0;
+      if (a && a.x !== null) force = Math.hypot(a.x, a.y, a.z);
+      else {
+        // Bazı telefonlar yalnızca yerçekimli veri verir: ani değişime bakılır.
+        a = e.accelerationIncludingGravity;
+        if (!a || a.x === null) return;
+        if (before) force = Math.hypot(a.x - before.x, a.y - before.y, a.z - before.z);
+        before = { x: a.x, y: a.y, z: a.z };
+      }
+      sensed = true;
+      if (force > 15 && Date.now() - last > 1000) {
         last = Date.now();
         onShake();
       }
@@ -149,5 +160,5 @@
     if (document.visibilityState === 'visible' && lock) keepAwake();
   });
 
-  window.Device = { startCamera, stopCamera, cameraLive, scan, markers, markerSVG, unlockAudio, sounds, vibrate, watchShake, keepAwake, isMuted, setMuted };
+  window.Device = { startCamera, stopCamera, cameraLive, scan, markers, markerSVG, unlockAudio, sounds, vibrate, watchShake, canShake: () => sensed, keepAwake, isMuted, setMuted };
 })();

@@ -23,9 +23,8 @@
   let reloading = false;
   let lastShot = 0;
   let reloadTimer = 0;
-  let holdTimer = 0;
   let cameraOk = false;
-  let weapon = 'lazer';
+  let foeId = null; // üstte solda canı gösterilen rakip
   let flashPart = { tag: null, part: null, until: 0 }; // yeni vurulan parça
   const lastSeen = {}; // işaret no -> ekranda son görüldüğü yer
   let dummy = { hp: R.hp, parts: {} }; // insan avında karşıdakinin canı
@@ -35,7 +34,6 @@
   let pending = null; // kişi henüz tanınmadan atılan, sonucu beklenen atış
   let worn = { at: 0, list: [] }; // son okunan göğüs işaretleri
   let frameTime = -1;
-  let kitsSeen = 0;
   let calm = localStorage.getItem('recoil') === '0';
   const PART_NAMES = { head: 'KAFA', torso: 'GÖVDE', leftArm: 'SOL KOL', rightArm: 'SAĞ KOL', leftLeg: 'SOL BACAK', rightLeg: 'SAĞ BACAK' };
 
@@ -190,7 +188,6 @@
     link = null;
     state = null;
     isHost = false;
-    releaseFire();
     Device.stopCamera($('video'));
     history.replaceState(null, '', location.pathname);
     $('home-error').textContent = message;
@@ -220,15 +217,13 @@
         if (!known && state.phase !== 'lobby') return link.send({ t: 'reject', id: msg.id, reason: 'Maç başlamış. Bitince tekrar dene.' });
         if (!Game.addPlayer(state, msg.id, msg.name)) return link.send({ t: 'reject', id: msg.id, reason: 'Oda dolu.' });
       } else if (msg.t === 'leave') {
-        Game.removePlayer(state, msg.id);
+        Game.removePlayer(state, msg.id, Date.now(), true);
       } else if (msg.t === 'team') {
         const p = state.players[msg.id];
         if (!p || state.phase !== 'lobby') return;
         p.team = 1 - p.team;
       } else if (msg.t === 'hit') {
-        return referee(msg.id, msg.tag, msg.zone, { weapon: msg.weapon, far: Boolean(msg.far), part: PART_NAMES[msg.part] ? msg.part : null });
-      } else if (msg.t === 'heal') {
-        if (!Game.heal(state, msg.id)) return;
+        return referee(msg.id, msg.tag, msg.zone, { far: Boolean(msg.far), part: PART_NAMES[msg.part] ? msg.part : null });
       } else if (msg.t !== 'ping') {
         return;
       }
@@ -269,21 +264,25 @@
       return;
     }
     if (event.from === myId) {
+      foeId = to.id;
       impact(event.zone, event.damage, event.part, to.tag);
       if (event.killed) {
         Device.sounds.kill();
         Fx.shake();
-        Fx.banner(event.streak > 1 ? `SERİ ${event.streak}!` : 'İNDİRDİN!', `${to.name}  +${R.killPoints}`);
+        Fx.banner('ELEDİN!', to.name);
       } else {
         Device.sounds.hit();
+        if (event.lost) Fx.banner('BİR CANI GİTTİ', `${to.name}: ${event.left} can`);
       }
       Device.vibrate(40);
     } else if (event.to === myId) {
+      foeId = from.id;
       flash('damage');
+      flash('my-card');
       Fx.shake();
       Device.sounds.hurt();
-      Device.vibrate(event.killed ? [200, 80, 400] : 150);
-      toast(event.killed ? `${from.name} seni indirdi` : `${from.name} vurdu`, 'bad');
+      Device.vibrate(event.killed ? [200, 80, 400] : event.lost ? [120, 60, 120] : 90);
+      toast(event.killed ? `${from.name} seni eledi` : event.lost ? `Bir canın gitti: ${event.left} kaldı` : `${from.name} vurdu`, 'bad');
     } else if (event.killed) {
       toast(`${from.name} ▸ ${to.name}`);
     }
@@ -294,20 +293,17 @@
   function fire() {
     const p = me();
     const now = Date.now();
-    if (!playing() || (!training && !human && (!p || p.downUntil)) || reloading) return;
-    const gun = training ? R.weapons.lazer : R.weapons[weapon];
-    if (now - lastShot < gun.delay) return;
-    if (ammo < gun.ammo) {
-      Device.sounds.empty();
-      return reload();
-    }
+    if (!playing() || (!training && !human && (!p || p.out)) || reloading) return;
+    if (now - lastShot < R.fireDelay) return;
     lastShot = now;
-    ammo -= gun.ammo;
-    const heavy = !training && weapon === 'keskin';
-    (heavy ? Device.sounds.sniper : Device.sounds.shot)();
+    if (!ammo) {
+      Device.sounds.empty();
+      return shotResult('TELEFONU SALLA', '#ffd980');
+    }
+    ammo--;
+    Device.sounds.shot();
     flash('beam');
-    Fx.shot(heavy);
-    if (heavy) Device.vibrate(60);
+    Fx.shot();
     if (training) {
       const result = Training.shoot();
       if (result && result.hit) {
@@ -316,23 +312,24 @@
         (result.gold ? Device.sounds.kill : Device.sounds.hit)();
         Device.vibrate(30);
       }
-      renderAmmo();
-      if (ammo === 0) reload();
-      return;
+      return renderAmmo();
     }
     shootAtCamera();
     renderAmmo();
-    if (ammo < gun.ammo) reload();
   }
 
+  // Şarjör yalnızca telefon sallanınca dolar.
   function reload() {
-    if (reloading || ammo === R.magazine || !playing()) return;
+    const out = !training && !human && me()?.out;
+    if (reloading || ammo === R.magazine || !playing() || out || !$('play').classList.contains('active')) return;
     reloading = true;
     Device.sounds.reload();
+    Device.vibrate(30);
     renderAmmo();
     reloadTimer = setTimeout(() => {
       reloading = false;
       ammo = R.magazine;
+      Device.sounds.reload();
       renderAmmo();
     }, R.reloadTime);
   }
@@ -418,12 +415,12 @@
       seen = look();
       remember(seen);
     }
-    if (seen.zone) return strike(seen, weapon);
+    if (seen.zone) return strike(seen);
     if (seen.locked) return miss(); // kişi görülüyor ama nişan dışında
     // Kimse seçilemedi: bu kare bulanık olabilir ya da tanıma henüz yetişmemiştir.
-    if (lastHit && now - lastHit.at < 250) return strike(lastHit.seen, weapon);
+    if (lastHit && now - lastHit.at < 250) return strike(lastHit.seen);
     if (Vision.status() !== 'ready') return miss();
-    pending = { until: now + 400, weapon };
+    pending = { until: now + 400 };
   }
 
   // Bekleyen atış: sonraki taramalarda hedef çıkarsa isabet, süre dolarsa ıska.
@@ -432,17 +429,17 @@
     const shot = pending;
     if (seen.zone && performance.now() <= shot.until + 100) {
       pending = null;
-      strike(seen, shot.weapon);
+      strike(seen);
     } else if (seen.locked || performance.now() > shot.until) {
       pending = null;
       miss();
     }
   }
 
-  function strike(seen, gun) {
+  function strike(seen) {
     const { zone, tag, far, part } = seen;
     const [label, color] = ZONES[zone];
-    const damage = Game.damageFor(zone, gun, far);
+    const damage = Game.damageFor(zone, far);
     const text = zone === 'block' ? label : `${far ? 'UZAKTAN ' : ''}${zone === 'limb' ? PART_NAMES[part] : label}`;
     if (human) {
       shotResult(text, color);
@@ -450,7 +447,7 @@
         Fx.burst(color, 8);
         return Device.sounds.block();
       }
-      humanScore += Math.ceil(damage / 2) + (far ? R.farPoints : 0);
+      humanScore += damage + (far ? R.farPoints : 0);
       $('score').textContent = humanScore;
       impact(zone, damage, part, null);
       (zone === 'head' ? Device.sounds.kill : Device.sounds.hit)();
@@ -459,31 +456,74 @@
     }
     const target = Object.values(state.players).find((p) => p.tag === tag);
     if (!target) return shotResult('KİM BU? İşaretini göster', '#ffd980');
-    if (target.downUntil) return shotResult(`${target.name} zaten indirildi`, '#8f9abb');
+    if (target.out) return shotResult(`${target.name} zaten elendi`, '#8f9abb');
     if (target.safeUntil > Date.now()) return shotResult('KORUMALI', '#54a0ff');
     shotResult(text, color);
     if (zone === 'block') {
       Fx.burst(color, 8);
       Device.sounds.block();
     }
-    if (isHost) referee(myId, tag, zone, { weapon: gun, far, part });
-    else if (!link?.send({ t: 'hit', id: myId, tag, zone, weapon: gun, far, part })) shotResult('BAĞLANTI YOK', '#ffd980');
+    if (isHost) referee(myId, tag, zone, { far, part });
+    else if (!link?.send({ t: 'hit', id: myId, tag, zone, far, part })) shotResult('BAĞLANTI YOK', '#ffd980');
   }
 
   function hitDummy(part, damage) {
     if (dummy.hp <= 0) return;
+    const before = Game.lives(dummy.hp);
     dummy.parts[part] = (dummy.parts[part] || 0) + damage;
     dummy.hp = Math.max(0, dummy.hp - damage);
-    if (dummy.hp > 0) return;
+    renderDuel();
+    if (dummy.hp > 0) {
+      if (Game.lives(dummy.hp) < before) Fx.banner('BİR CANI GİTTİ', Game.lives(dummy.hp) + ' can kaldı');
+      return;
+    }
     humanScore += R.killPoints;
     $('score').textContent = humanScore;
-    Fx.banner('İNDİRDİN!', '+' + R.killPoints);
+    Fx.banner('KAZANDIN!', 'Tüm canları bitirdin');
     Device.sounds.kill();
     Fx.shake();
     const fallen = dummy;
     setTimeout(() => {
-      if (dummy === fallen) dummy = { hp: R.hp, parts: {} };
-    }, 1500);
+      if (dummy !== fallen) return;
+      dummy = { hp: R.hp, parts: {} };
+      renderDuel();
+    }, 2500);
+  }
+
+  // ---------- üstteki can göstergesi ----------
+
+  function drawLives(el, hp) {
+    if (!el.children.length) el.append(...Array.from({ length: R.lives }, () => {
+      const cell = document.createElement('i');
+      cell.append(document.createElement('u'));
+      return cell;
+    }));
+    const each = R.hp / R.lives;
+    [...el.children].forEach((cell, i) => (cell.firstChild.style.width = Math.max(0, Math.min(1, (hp - i * each) / each)) * 100 + '%'));
+    el.setAttribute('aria-label', Game.lives(hp) + ' can');
+  }
+
+  // Sağda ben, solda o an karşımdaki rakip.
+  function renderDuel() {
+    if (human) {
+      setText('my-name', 'SEN');
+      setText('foe-name', 'İNSAN');
+      setText('foe-more', '');
+      drawLives($('my-lives'), R.hp);
+      drawLives($('foe-lives'), dummy.hp);
+      return;
+    }
+    const p = me();
+    if (!p) return;
+    const rivals = Object.values(state.players).filter((q) => q.id !== myId && !q.gone && !(state.teams && q.team === p.team));
+    const alive = rivals.filter((q) => !q.out);
+    let foe = rivals.find((q) => q.id === foeId);
+    if (!foe || (foe.out && alive.length)) foe = alive[0] || rivals[0];
+    setText('my-name', p.name);
+    drawLives($('my-lives'), p.hp);
+    setText('foe-name', foe ? foe.name : 'RAKİP');
+    drawLives($('foe-lives'), foe ? foe.hp : 0);
+    setText('foe-more', alive.length > 1 ? `+${alive.length - 1} rakip daha` : '');
   }
 
   function remember(seen) {
@@ -499,8 +539,8 @@
     if (point) Fx.shards(point[0], point[1], color, zone === 'head' ? 18 : 11);
     flash('hitmark');
     Fx.burst(color, zone === 'head' ? 26 : 14);
-    Fx.pop(`${PART_NAMES[part] || ''} -${damage}`, color);
-    if (zone === 'head' || weapon === 'keskin') Fx.shake();
+    Fx.pop(`${PART_NAMES[part] || ''} -%${Math.round((damage * R.lives * 100) / R.hp)} can`, color);
+    if (zone === 'head') Fx.shake();
   }
 
   // Tanınan kişinin ekrandaki yeri.
@@ -529,6 +569,10 @@
     box.h = Math.max(40, bottom - box.y);
     const target = !human && Object.values(state.players).find((p) => p.tag === locked.tag);
     Fx.lock(box, target ? target.name : 'İNSAN', Boolean(seen.zone) && seen.zone !== 'block');
+    if (target && target.id !== foeId) {
+      foeId = target.id;
+      renderDuel();
+    }
     const health = human ? dummy : target;
     $('lock-hp').hidden = !health;
     if (health) $('lock-hp').firstElementChild.style.width = (health.hp / R.hp) * 100 + '%';
@@ -585,6 +629,7 @@
     $('score').textContent = 0;
     $('clock').textContent = '∞';
     $('target-name').textContent = '';
+    renderDuel();
     show('play');
     openCamera().then(() => {
       if (!human) Device.stopCamera($('video'));
@@ -601,20 +646,8 @@
     drawPeople(null);
   }
 
-  // Basılı tutunca seri ateş.
-  function holdFire() {
-    releaseFire();
-    fire();
-    holdTimer = setInterval(fire, 60);
-  }
-
-  function releaseFire() {
-    clearInterval(holdTimer);
-  }
-
   function resetAmmo() {
     clearTimeout(reloadTimer);
-    releaseFire();
     pending = latest = lastHit = null;
     worn = { at: 0, list: [] };
     ammo = R.magazine;
@@ -761,7 +794,6 @@
       renderHud();
     } else {
       if (changed) {
-        releaseFire();
         show('over');
         Device.stopCamera($('video'));
       }
@@ -773,7 +805,7 @@
 
   async function startRound() {
     signatures = {};
-    kitsSeen = 0;
+    foeId = null;
     $('play').classList.remove('low');
     show('play');
     resetAmmo();
@@ -820,28 +852,13 @@
     const left = Math.max(0, Math.ceil((state.endsAt - now) / 1000));
     $('clock').textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
     $('score').textContent = p.score;
-    $('hp').style.width = (p.hp / R.hp) * 100 + '%';
-    $('shield').style.width = (p.shield / R.shield) * 100 + '%';
-    $('hp-text').textContent = p.hp;
-    $('kits').textContent = p.kits;
-    $('heal').disabled = !p.kits || p.hp >= R.hp || Boolean(p.downUntil);
-    $('heal').classList.toggle('urge', !$('heal').disabled && p.hp <= 50);
-    $('play').classList.toggle('low', p.hp <= 35 && !p.downUntil);
-    if (p.kits > kitsSeen) {
-      toast('Can paketi kazandın!', 'good');
-      Device.sounds.heal();
-    }
-    kitsSeen = p.kits;
+    renderDuel();
+    $('play').classList.toggle('low', p.hp > 0 && p.hp <= 20);
     for (const el of $('doll').querySelectorAll('[data-part]')) {
       const hurt = p.parts?.[el.dataset.part] || 0;
-      el.setAttribute('class', hurt >= 45 ? 'broken' : hurt ? 'hurt' : '');
+      el.setAttribute('class', hurt >= 30 ? 'broken' : hurt ? 'hurt' : '');
     }
-    $('down').hidden = !p.downUntil;
-    if (p.downUntil) {
-      $('down-count').textContent = Math.max(1, Math.ceil((p.downUntil - now) / 1000));
-      ammo = R.magazine;
-      renderAmmo();
-    }
+    $('down').hidden = !p.out;
     if (!$('board').hidden) renderBoard($('board-list'));
   }
 
@@ -850,21 +867,19 @@
     if (!$('pips').children.length) $('pips').append(...Array.from({ length: R.magazine }, () => document.createElement('i')));
     [...$('pips').children].forEach((el, i) => el.classList.toggle('empty', reloading || i >= ammo));
     $('pips').classList.toggle('loading', reloading);
+    $('shake-hint').hidden = ammo > 0 || reloading;
+    $('shake-hint').lastElementChild.textContent = Device.canShake() ? 'Telefonu salla' : 'Telefonu salla (sensör yoksa ↻ düğmesi)';
   }
 
   function renderBoard(el) {
-    el.replaceChildren(...Game.ranking(state).map((p) => playerRow(p, `${p.score} puan · ${p.kills}/${p.deaths}`)));
+    el.replaceChildren(...Game.ranking(state).map((p) => playerRow(p, `${p.out ? 'elendi' : Game.lives(p.hp) + ' can'} · ${p.kills} eleme · ${p.score} puan`)));
   }
 
   function winnerText() {
-    if (state.teams) {
-      const sum = (t) => Object.values(state.players).filter((p) => p.team === t).reduce((s, p) => s + p.score, 0);
-      if (sum(0) === sum(1)) return 'Berabere!';
-      return `${TEAM_NAMES[sum(0) > sum(1) ? 0 : 1]} takım kazandı`;
-    }
-    const [a, b] = Game.ranking(state);
-    if (b && a.score === b.score && a.deaths === b.deaths) return 'Berabere!';
-    return `${a.name} kazandı`;
+    const won = Game.winner(state);
+    if (won === null) return 'Berabere!';
+    if (state.teams) return won === me().team ? 'TAKIMIN KAZANDI!' : `${TEAM_NAMES[won]} takım kazandı`;
+    return won.id === myId ? 'KAZANDIN!' : `${won.name} kazandı`;
   }
 
   function joinUrl() {
@@ -946,24 +961,36 @@
   $('print').onclick = () => window.print();
   $('fire').addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    try { $('fire').setPointerCapture(e.pointerId); } catch (x) { /* yapay olaylarda işaretçi yok */ }
     Device.unlockAudio();
-    if (weapon === 'keskin' && !training) fire(); // keskin silah her basışta tek atış
-    else holdFire();
+    fire();
   });
-  $('weapon').onclick = () => {
-    weapon = weapon === 'lazer' ? 'keskin' : 'lazer';
-    $('weapon').querySelector('use').setAttribute('href', weapon === 'lazer' ? '#i-bolt' : '#i-scope');
-    $('weapon').querySelector('small').textContent = weapon === 'lazer' ? 'Lazer' : 'Keskin';
-    $('play').classList.toggle('sniper', weapon === 'keskin');
-    Device.unlockAudio();
-    Device.sounds.reload();
-  };
-  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) $('fire').addEventListener(type, releaseFire);
   $('fire').addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // Ekrana kısa dokunuş da ateş eder; sürükleme ve iki parmakla yakınlaştırma etmez.
+  const touches = new Map();
+  let multi = false;
+  $('play').addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button, .zoom, #board, #down')) return;
+    if (!touches.size) multi = false;
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY, at: performance.now() });
+    if (touches.size > 1) multi = true;
+  });
+  const lift = (e) => {
+    const start = touches.get(e.pointerId);
+    touches.delete(e.pointerId);
+    if (!start || multi || e.type === 'pointercancel') return;
+    if (performance.now() - start.at > 450 || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 18) return;
+    Device.unlockAudio();
+    fire();
+  };
+  window.addEventListener('pointerup', lift);
+  window.addEventListener('pointercancel', lift);
+  // iOS hareket iznini yalnızca dokunma sonrasında verir.
+  $('play').addEventListener('click', () => Device.watchShake(reload));
+
   // Ekran kapanıp açılınca ya da internet dönünce bağlantı, kamera ve tanıma toparlanır.
   function recover() {
-    if (document.hidden) return releaseFire();
+    if (document.hidden) return;
     link?.wake();
     if (link && !isHost) lastState = Date.now();
     if ($('play').classList.contains('active')) {
@@ -998,30 +1025,18 @@
     recoilLabel();
   };
   recoilLabel();
-  $('heal').onclick = () => {
-    if (!me() || $('heal').disabled) return;
-    Device.sounds.heal();
-    Fx.burst('#7CFF6B', 22);
-    Fx.banner('CAN YENİLENDİ');
-    if (isHost) {
-      if (Game.heal(state, myId)) {
-        publish();
-        render();
-      }
-    } else link.send({ t: 'heal', id: myId });
-  };
   $('sound').onclick = () => {
     Device.setMuted(!Device.isMuted());
     soundLabel();
   };
   soundLabel();
-  $('reload').onclick = reload;
+  // Hareket sensörü olmayan cihazda düğme doldurur.
+  $('reload').onclick = () => (Device.canShake() ? toast('Doldurmak için telefonu salla') : reload());
   $('show-board').onclick = () => {
     $('board').hidden = !$('board').hidden;
     render();
   };
   $('quit').onclick = () => {
-    releaseFire();
     if (human) {
       stopHuman();
       return show('home');
